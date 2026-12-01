@@ -71,8 +71,8 @@ def convert_configuration(logger, configuration, output_path):
 
     mechanism = parse(configuration)
     # The parser stamps the source version (0.0.0 for a v0 config); this command emits a
-    # v1 document, so re-label it as v1 or the output routes back to the v0 parser on load.
-    mechanism.version = Version(1, 0, 0)
+    # v1 document, so re-label it as v1.4 (the newest v1; it allows all reaction types).
+    mechanism.version = Version(1, 4, 0)
     mechanism.export(output_path)
 
 
