@@ -36,10 +36,10 @@ jobs:
     runs-on: windows-latest
     continue-on-error: true 
     strategy:
+      fail-fast: false
       matrix:
-        # Clang 19 dropped: the GitHub runner's MSVC STL now requires Clang >= 20
-        # (yvals_core.h static_assert STL1000), so 19 can no longer compile against it.
-        version: [20.1.0]
+        # The runner's MSVC STL requires Clang >= 22 (yvals_core.h static_assert STL1000).
+        version: [22.1.8, 23.1.6]
 
     steps:
       - uses: actions/checkout@v7
