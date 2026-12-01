@@ -44,11 +44,16 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      # LLVM 23 has no .exe installer, so use the .tar.xz archive for all versions.
       - name: Install Clang
-        run: curl -fsSL -o LLVM${{ matrix.version }}.exe https://github.com/llvm/llvm-project/releases/download/llvmorg-${{ matrix.version }}/LLVM-${{ matrix.version }}-win64.exe ; 7z x LLVM${{ matrix.version }}.exe -y -o"C:/Program Files/LLVM"
+        run: |
+          curl -fsSL -o llvm.tar.xz https://github.com/llvm/llvm-project/releases/download/llvmorg-${{ matrix.version }}/clang+llvm-${{ matrix.version }}-x86_64-pc-windows-msvc.tar.xz
+          7z x llvm.tar.xz -y
+          7z x llvm.tar -y -o"C:/"
+          C:/clang+llvm-${{ matrix.version }}-x86_64-pc-windows-msvc/bin/clang++.exe --version
 
       - name: Run CMake
-        run: cmake -S . -B build -DCMAKE_CXX_COMPILER="C:/Program Files/LLVM/bin/clang++.exe" -DCMAKE_C_COMPILER="C:/Program Files/LLVM/bin/clang.exe" -G"MinGW Makefiles" -D MUSICA_GIT_TAG=${{ github.sha }} -D MUSICA_ENABLE_TUVX=OFF -D MUSICA_ENABLE_CARMA=OFF -D MUSICA_ENABLE_MIEM=OFF -D CMAKE_POLICY_VERSION_MINIMUM=3.5
+        run: cmake -S . -B build -DCMAKE_CXX_COMPILER="C:/clang+llvm-${{ matrix.version }}-x86_64-pc-windows-msvc/bin/clang++.exe" -DCMAKE_C_COMPILER="C:/clang+llvm-${{ matrix.version }}-x86_64-pc-windows-msvc/bin/clang.exe" -G"MinGW Makefiles" -D MUSICA_GIT_TAG=${{ github.sha }} -D MUSICA_ENABLE_TUVX=OFF -D MUSICA_ENABLE_CARMA=OFF -D MUSICA_ENABLE_MIEM=OFF -D CMAKE_POLICY_VERSION_MINIMUM=3.5
 
       - name: Build
         run: cmake --build build --parallel
