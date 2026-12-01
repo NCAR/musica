@@ -3,9 +3,10 @@
 # through pkg-config instead of find_package. The .pc files must be sufficient
 # on their own: no extra -I/-L/-l flags appear below.
 #
-# --static is what pulls in the Libs.private dependencies (netCDF), which the
-# default static libraries need at link time. gfortran does not add a C++ runtime,
-# so it only links if the .pc files carry one (see cmake/cxx_runtime_packaging.cmake).
+# The script uses `pkg-config --libs` without --static, as most users do.
+# Thus the Libs line must contain all of the libraries for a static MUSICA,
+# netCDF included. The Fortran link also needs the C++ runtime, because
+# gfortran does not add it.
 #
 # Usage:
 #   pkgconfig_test.sh [--prefix DIR] [--config FILE] [--fortran] [--no-micm] [--no-miem]
@@ -76,7 +77,7 @@ cxxflags=(-std=c++20)
 # main.cpp only reaches MIEM, and so -lmiem/-lnetcdf, when this is defined
 [[ ${miem} -eq 1 ]] && cxxflags+=(-DMUSICA_TEST_MIEM)
 
-read -r -a musica_libs <<< "$(pkg-config --libs --static musica)"
+read -r -a musica_libs <<< "$(pkg-config --libs musica)"
 rpath_flags "${musica_libs[@]}"
 
 # shellcheck disable=SC2046  # pkg-config output is intentionally word-split
@@ -95,7 +96,7 @@ if [[ ${fortran} -eq 1 ]]; then
     args+=("${config}")
   fi
 
-  read -r -a mf_libs <<< "$(pkg-config --libs --static musica-fortran)"
+  read -r -a mf_libs <<< "$(pkg-config --libs musica-fortran)"
   rpath_flags "${mf_libs[@]}"
 
   # shellcheck disable=SC2046
