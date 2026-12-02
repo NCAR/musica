@@ -100,7 +100,7 @@ def _user_defined_to_jpl19(reaction):
     jpl19._cpp.reactants = reaction._cpp.reactants
     jpl19._cpp.products = reaction._cpp.products
     jpl19._cpp.gas_phase = reaction._cpp.gas_phase
-    # k0 includes [M]; kinf and kint have the order of the reaction without [M]
+    # Only k0 includes [M] in its reaction order
     order = sum(r.coefficient for r in jpl19._cpp.reactants)
     jpl19.k0_A *= MOLECULES_CM3_PER_MOL_M3 ** order
     jpl19.kinf_A *= MOLECULES_CM3_PER_MOL_M3 ** (order - 1)
