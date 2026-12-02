@@ -95,14 +95,15 @@ def _user_defined_to_jpl19(reaction):
     parameters = properties.pop(JPL19_KEY, None)
     if parameters is None:
         return reaction
-    jpl19 = TernaryChemicalActivationJPL19(name=reaction.name, other_properties=properties,
-                                           **{k: float(v) for k, v in parameters.items()})
+    jpl19 = TernaryChemicalActivationJPL19(
+        name=reaction.name, other_properties=properties, **{k: float(v) for k, v in parameters.items()}
+    )
     jpl19._cpp.reactants = reaction._cpp.reactants
     jpl19._cpp.products = reaction._cpp.products
     jpl19._cpp.gas_phase = reaction._cpp.gas_phase
     # Only k0 includes [M] in its reaction order
     order = sum(r.coefficient for r in jpl19._cpp.reactants)
-    jpl19.k0_A *= MOLECULES_CM3_PER_MOL_M3 ** order
+    jpl19.k0_A *= MOLECULES_CM3_PER_MOL_M3**order
     jpl19.kinf_A *= MOLECULES_CM3_PER_MOL_M3 ** (order - 1)
     jpl19.kint_A *= MOLECULES_CM3_PER_MOL_M3 ** (order - 1)
     return jpl19
