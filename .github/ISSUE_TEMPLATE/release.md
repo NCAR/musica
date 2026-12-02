@@ -80,10 +80,10 @@ Julia provides binaries by packaging them into JLLs via [Yggdrasil](https://gith
   - [ ] Update the `[compat]` bound for `Musica_jll` to the newly released version (e.g. `Musica_jll = "0.15"`).
     - [ ] Also bump `version` in `etc/Musica_jll/Project.toml` (the local dev stub) to satisfy this new bound.
   - [ ] Merge these changes into `main` before registering.
-- [ ] Go to the most recent commit on `main` and post a **new comment** containing the registration command below. Copy the whole code block, filling in the release notes.
+- [ ] Go to the most recent commit on `main` and post a **new comment** containing the registration command below. Copy the whole code block, filling in the release notes. Put `@` before `JuliaRegistrator`. The template leaves out the `@` so that the bot does not run when someone opens this issue.
 
   ```
-  @JuliaRegistrator register subdir=julia
+  JuliaRegistrator register subdir=julia
 
   Release notes:
 
