@@ -62,6 +62,7 @@ and that can be connected to any CCPP compliant atmosphere model.
    api/index
    contributing/index
    citing/index
+   changelog
 
 Indices and tables
 ==================

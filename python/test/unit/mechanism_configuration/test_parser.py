@@ -101,7 +101,7 @@ def test_convert_v0_to_v1():
 
 
 def test_convert_command_stamps_v1_version(tmp_path):
-    # `musica-cli --convert` emits a v1 document; the parser stamps the source version
+    # `musica-cli --convert` emits a v1.4 document; the parser stamps the source version
     # (0.0.0 for a v0 config), so the command must re-label it or the output routes back
     # to the v0 parser on load.
     import json
@@ -114,7 +114,7 @@ def test_convert_command_stamps_v1_version(tmp_path):
 
     with open(out) as f:
         data = json.load(f)
-    assert data["version"] == "1.0.0"
+    assert data["version"] == "1.4.0"
 
 
 if __name__ == "__main__":

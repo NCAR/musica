@@ -6,6 +6,8 @@ import os
 import sys
 from musica import Examples
 from musica.mechanism_configuration import parse, Version
+from musica.mechanism_configuration.reactions.user_defined import UserDefined
+from musica.mechanism_configuration.reactions.ternary_chemical_activation_jpl19 import TernaryChemicalActivationJPL19
 import musica.examples
 import importlib.resources as ir
 import musica
@@ -70,10 +72,41 @@ def convert_configuration(logger, configuration, output_path):
         raise ValueError(f"Configuration file '{configuration}' does not exist.")
 
     mechanism = parse(configuration)
+    mechanism.reactions = [_user_defined_to_jpl19(r) for r in mechanism.reactions]
     # The parser stamps the source version (0.0.0 for a v0 config); this command emits a
-    # v1 document, so re-label it as v1 or the output routes back to the v0 parser on load.
-    mechanism.version = Version(1, 0, 0)
+    # v1 document, so re-label it as v1.4 (the newest v1; it allows all reaction types).
+    mechanism.version = Version(1, 4, 0)
     mechanism.export(output_path)
+
+
+JPL19_KEY = "__TERNARY_CHEMICAL_ACTIVATION_JPL19"
+MOLECULES_CM3_PER_MOL_M3 = 6.02214076e23 * 1.0e-6
+
+
+def _user_defined_to_jpl19(reaction):
+    """Replaces a v0 USER_DEFINED reaction that has JPL-19 parameters with a v1 JPL-19 reaction.
+
+    v0 has no JPL-19 type, so a v0 configuration gives the parameters (in molecule cm-3 units)
+    in the "__TERNARY_CHEMICAL_ACTIVATION_JPL19" object of a USER_DEFINED reaction.
+    """
+    if not isinstance(reaction, UserDefined):
+        return reaction
+    properties = dict(reaction.other_properties)
+    parameters = properties.pop(JPL19_KEY, None)
+    if parameters is None:
+        return reaction
+    jpl19 = TernaryChemicalActivationJPL19(
+        name=reaction.name, other_properties=properties, **{k: float(v) for k, v in parameters.items()}
+    )
+    jpl19._cpp.reactants = reaction._cpp.reactants
+    jpl19._cpp.products = reaction._cpp.products
+    jpl19._cpp.gas_phase = reaction._cpp.gas_phase
+    # Only k0 includes [M] in its reaction order
+    order = sum(r.coefficient for r in jpl19._cpp.reactants)
+    jpl19.k0_A *= MOLECULES_CM3_PER_MOL_M3**order
+    jpl19.kinf_A *= MOLECULES_CM3_PER_MOL_M3 ** (order - 1)
+    jpl19.kint_A *= MOLECULES_CM3_PER_MOL_M3 ** (order - 1)
+    return jpl19
 
 
 def main():
