@@ -1,6 +1,6 @@
 {
   "name": "@ncar/musica",
-  "version": "0.17.2",
+  "version": "0.19.0",
   "description": "The Multiscale Interface for Chemistry and Aerosols (MUSICA) javascript library",
   "type": "module",
   "main": "./javascript/index.js",
