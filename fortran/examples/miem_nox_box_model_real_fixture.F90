@@ -6,8 +6,8 @@
 ! This is the Fortran counterpart of
 ! python/musica/examples/miem_nox_box_model_real_fixture.py, and a variant of
 ! fortran/examples/miem_nox_box_model.F90 driven from the real committed miem
-! fixture (configs/miem/x1.163842_2024_nox_subset.nc, unmodified CAMS-GLOB-ANT
-! anthropogenic NOx, 12 monthly snapshots x 4097 cells) instead of a synthetic
+! fixture (configs/miem/x1.163842_2024_nox_subset.nc, CAMS-GLOB-ANT
+! anthropogenic NOx in molecules m-2 s-1, 12 monthly snapshots x 4097 cells) instead of a synthetic
 ! single-cell/single-snapshot inventory.
 !
 ! Differences from miem_nox_box_model.F90:

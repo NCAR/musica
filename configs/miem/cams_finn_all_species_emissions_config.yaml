@@ -13,9 +13,8 @@
 # sums across categories but arbitrates within a shared one, and these
 # sources should all add together, not override each other.
 #
-# Only each anthropogenic file's "_sum" variable is mapped, not the
-# individual sector variables -- "_sum" aggregates more sectors than just
-# those.
+# CAMS anthropogenic fixtures are UPTEMPO SI files (molecules m-2 s-1, "_sum"
+# only); molecular weights match the molar mass in each variable's comment.
 #
 # BC/OC have no gas-phase representation in t1s2.json, so they get real miem
 # flux but no MICM Emission reaction (flux-only, no concentration curve).
@@ -29,34 +28,50 @@ emissions:
       directory: "data"
       file pattern: "x1.163842_2024_cams_anth_ammonia_subset.nc"
       convention: uptempo
+      molecular weights:
+        nh3_anth_sum: 0.017
     - name: cams anth black carbon
       directory: "data"
       file pattern: "x1.163842_2024_cams_anth_black-carbon_subset.nc"
       convention: uptempo
+      molecular weights:
+        bc_anth_sum: 0.012
     - name: cams anth carbon monoxide
       directory: "data"
       file pattern: "x1.163842_2024_cams_anth_carbon-monoxide_subset.nc"
       convention: uptempo
+      molecular weights:
+        co_anth_sum: 0.028
     - name: cams anth isoprene
       directory: "data"
       file pattern: "x1.163842_2024_cams_anth_isoprene_subset.nc"
       convention: uptempo
+      molecular weights:
+        isop_anth_sum: 0.068
     - name: cams anth monoterpenes
       directory: "data"
       file pattern: "x1.163842_2024_cams_anth_monoterpenes_subset.nc"
       convention: uptempo
+      molecular weights:
+        mono_anth_sum: 0.136
     - name: cams anth nitrogen dioxide
       directory: ""
       file pattern: "x1.163842_2024_nox_subset.nc"
       convention: uptempo
+      molecular weights:
+        nox_anth_sum: 0.030
     - name: cams anth organic carbon
       directory: "data"
       file pattern: "x1.163842_2024_cams_anth_organic-carbon_subset.nc"
       convention: uptempo
+      molecular weights:
+        oc_anth_sum: 0.012
     - name: cams anth sulfur dioxide
       directory: "data"
       file pattern: "x1.163842_2024_cams_anth_sulfur-dioxide_subset.nc"
       convention: uptempo
+      molecular weights:
+        so2_anth_sum: 0.064
     - name: cams biog alpha pinene
       directory: "data"
       file pattern: "x1.163842_2024_cams_biog_alpha-pinene_subset.nc"
@@ -99,12 +114,12 @@ emissions:
           scaling factor: 1.0
     - name: cams anth isoprene map
       mappings:
-        - inventory species: iso_anth_sum
+        - inventory species: isop_anth_sum
           mechanism species: ISOP
           scaling factor: 1.0
     - name: cams anth monoterpenes map
       mappings:
-        - inventory species: mnt_anth_sum
+        - inventory species: mono_anth_sum
           mechanism species: MTERP
           scaling factor: 1.0
     # Same 9:1 NO:NO2 split used elsewhere in this repo (e.g.

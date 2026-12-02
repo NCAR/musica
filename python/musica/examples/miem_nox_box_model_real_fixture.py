@@ -3,7 +3,7 @@
 #
 # Variant of miem_nox_box_model.py that drives the box model from a real
 # committed miem fixture (configs/miem/x1.163842_2024_nox_subset.nc,
-# unmodified CAMS-GLOB-ANT anthropogenic NOx, 12 monthly snapshots x 4097
+# CAMS-GLOB-ANT anthropogenic NOx in molecules m-2 s-1, 12 monthly snapshots x 4097
 # cells) instead of a synthetic single-cell/single-snapshot inventory.
 #
 # Differences from miem_nox_box_model.py:
@@ -78,6 +78,7 @@ def _get_emissions():
                 directory="",
                 file_pattern=fixture_path,
                 convention="uptempo",
+                molecular_weights={"nox_anth_sum": 0.030},
             ),
         ],
         species_maps=[

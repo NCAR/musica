@@ -8,6 +8,8 @@ emissions:
       directory: ""
       file pattern: "configs/miem/x1.163842_2024_nox_subset.nc"
       convention: uptempo
+      molecular weights:
+        nox_anth_sum: 0.030
   species maps:
     - name: nox map
       mappings:
