@@ -43,8 +43,10 @@ jobs:
     defaults:
       run:
         shell: bash
+    # Each job holds one GPU, and a pod that waits too long for a GPU fails, so run one job at a time
     strategy:
       fail-fast: false
+      max-parallel: 1
       matrix:
         include:
           - name: cuda
@@ -86,7 +88,9 @@ jobs:
 
   python:
     name: Python (${{ matrix.name }})
+    needs: cxx
     if: >-
+      !cancelled() &&
       github.repository == 'NCAR/musica' &&
       (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
     runs-on:
@@ -97,8 +101,10 @@ jobs:
     defaults:
       run:
         shell: bash
+    # Each job holds one GPU, and a pod that waits too long for a GPU fails, so run one job at a time
     strategy:
       fail-fast: false
+      max-parallel: 1
       matrix:
         include:
           - name: cuda
