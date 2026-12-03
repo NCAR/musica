@@ -1,0 +1,133 @@
+name: CIRRUS GPU
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    paths-ignore:
+      - 'javascript/**'
+      - 'julia/**'
+      - 'etc/Musica_jll/**'
+      - 'docs/**'
+      - 'tutorials/**'
+      - '**/*.md'
+      - 'package.json'
+      - 'package-lock.json'
+      - '.github/workflows/javascript.yml'
+      - '.github/workflows/julia.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref || github.run_id }}
+  cancel-in-progress: true
+
+env:
+  DEBIAN_FRONTEND: noninteractive
+  CMAKE_BUILD_PARALLEL_LEVEL: "4"
+  # The containers are thrown away after each job, so install into the system Python
+  PIP_BREAK_SYSTEM_PACKAGES: "1"
+
+jobs:
+  cxx:
+    name: C++ (${{ matrix.name }})
+    # CIRRUS runners are self-hosted, so do not run code from forks on them
+    if: >-
+      github.repository == 'NCAR/musica' &&
+      (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on:
+      group: CIRRUS-4x16-gpu
+    container:
+      image: nvidia/cuda:12.8.1-devel-ubuntu24.04
+      options: --gpus all
+    defaults:
+      run:
+        shell: bash
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: cuda
+            gpu_type: a10
+            cuda_test_result: OK
+          - name: cpu
+            gpu_type: None
+            cuda_test_result: SKIPPED
+    steps:
+      - name: Install dependencies
+        run: |
+          apt-get update
+          apt-get install -y cmake g++ gfortran git liblapack-dev libblas-dev libnetcdf-dev libnetcdff-dev
+
+      - uses: actions/checkout@v7
+
+      - name: Show the GPU
+        run: nvidia-smi
+
+      - name: Run CMake
+        run: |
+          cmake -S . -B build -D CMAKE_BUILD_TYPE=Release \
+                              -D MUSICA_GIT_TAG=${{ github.sha }} \
+                              -D MUSICA_GPU_TYPE=${{ matrix.gpu_type }}
+
+      - name: Build
+        run: cmake --build build
+
+      - name: Run tests
+        working-directory: build
+        run: ctest --output-on-failure --no-tests=error
+
+      - name: Check the CUDA solver test result
+        working-directory: build
+        run: |
+          ./test_micm_wrapper --gtest_filter='MICMWrapper.CudaRosenbrock' > cuda_test.log
+          cat cuda_test.log
+          grep -q "\[ *${{ matrix.cuda_test_result }} *\] MICMWrapper.CudaRosenbrock" cuda_test.log
+
+  python:
+    name: Python (${{ matrix.name }})
+    if: >-
+      github.repository == 'NCAR/musica' &&
+      (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on:
+      group: CIRRUS-4x16-gpu
+    container:
+      image: nvidia/cuda:12.8.1-devel-ubuntu24.04
+      options: --gpus all
+    defaults:
+      run:
+        shell: bash
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: cuda
+            gpu_type: a10
+            cuda_available: "True"
+          - name: cpu
+            gpu_type: None
+            cuda_available: "False"
+    steps:
+      - name: Install dependencies
+        run: |
+          apt-get update
+          apt-get install -y cmake g++ gfortran git liblapack-dev libblas-dev libnetcdf-dev libnetcdff-dev \
+                             python3 python3-dev python3-pip
+
+      - uses: actions/checkout@v7
+
+      - name: Show the GPU
+        run: nvidia-smi
+
+      - name: Build and install musica
+        run: |
+          pip install ./python/musica-data
+          pip install ".[test]" --config-settings=cmake.define.MUSICA_GPU_TYPE=${{ matrix.gpu_type }}
+
+      - name: Check CUDA availability
+        run: |
+          python3 -c "import musica; print('CUDA available:', musica.cuda.is_cuda_available())"
+          test "$(python3 -c 'import musica; print(musica.cuda.is_cuda_available())')" = "${{ matrix.cuda_available }}"
+
+      - name: Run tests
+        run: pytest python/test -v -rs

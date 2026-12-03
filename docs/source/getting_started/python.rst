@@ -18,6 +18,23 @@ We recommend installing inside a virtual environment:
    $ conda activate musica
    $ pip install musica
 
+Installing a nightly build
+--------------------------
+
+CI publishes a nightly build of the ``main`` branch to the NCAR package index.
+The index is available only on the NCAR network or VPN.
+Each nightly build has a version such as ``0.19.0.dev20261203``.
+
+.. code-block:: console
+
+   $ pip install --pre --index-url https://devpi.k8s.ucar.edu/acom/nightly/+simple/ musica
+
+To use the CUDA solver on Linux x86_64, add the ``gpu`` extra:
+
+.. code-block:: console
+
+   $ pip install --pre --index-url https://devpi.k8s.ucar.edu/acom/nightly/+simple/ "musica[gpu]"
+
 Verifying the installation
 ---------------------------
 
