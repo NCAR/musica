@@ -1,0 +1,40 @@
+name: Docs
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    paths-ignore:
+      - 'julia/**'
+      - 'etc/Musica_jll/**'
+      - '.github/workflows/julia.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  docs:
+    name: Build and Test - Dockerfile.docs
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: recursive
+
+      - name: Free Disk Space (Ubuntu)
+        uses: jlumbroso/free-disk-space@main
+        with:
+          tool-cache: false
+
+      - name: Build Docker image
+        run: docker build -t musica -f docker/Dockerfile.docs .
+
+      - name: Verify documentation build
+        run: >-
+          docker run --name test-container -t musica bash -c
+          'test -f /musica/build/docs/sphinx/index.html &&
+          test -f /musica/build/docs/doxygen/xml/index.xml &&
+          echo "Documentation built successfully!"'

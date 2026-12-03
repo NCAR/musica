@@ -5,6 +5,21 @@ on:
     branches:
       - main
   pull_request:
+    paths-ignore:
+      - 'julia/**'
+      - 'etc/Musica_jll/**'
+      - 'javascript/**'
+      - 'python/**'
+      - 'docs/**'
+      - 'tutorials/**'
+      - '**/*.md'
+      - 'package.json'
+      - 'package-lock.json'
+      - 'pyproject.toml'
+      - '.github/workflows/julia.yml'
+      - '.github/workflows/javascript.yml'
+      - '.github/workflows/python-wheels.yml'
+      - '.github/workflows/docs.yml'
   workflow_dispatch:
 
 concurrency:
@@ -44,87 +59,3 @@ jobs:
           files: coverage.info
           flags: cpp_fortran
           name: cpp-fortran-coverage
-
-  javascript-coverage:
-    name: JavaScript Coverage
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@v7
-        with:
-          submodules: recursive
-
-      - name: Use Node.js v20
-        uses: actions/setup-node@v7
-        with:
-          node-version: 'v20'
-          cache: 'npm'
-    
-      - name: Set up EMSDK
-        id: emsdk
-        uses: ./.github/emsdk_steps
-
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Build
-        run: |
-          source ${{ steps.emsdk.outputs.emsdk-env-file }}
-          npm run build
-
-      - name: Run tests with coverage
-        run: npm run test:coverage
-
-      - name: Upload JavaScript coverage report
-        uses: codecov/codecov-action@v7
-        with:
-          token: ${{ secrets.CODECOV_TOKEN }}
-          files: javascript-coverage/lcov.info
-          flags: javascript
-          name: javascript-coverage
-
-  python-coverage:
-    name: Python Coverage
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@v7
-        with:
-          submodules: recursive
-
-      - name: Install dependencies (Ubuntu)
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libnetcdf-dev netcdf-bin libnetcdff-dev liblapack-dev
-
-      - name: Set up Python
-        uses: actions/setup-python@v7
-        with:
-          python-version: '3.11'
-
-      - name: Add python build tools
-        run: python -m pip install --upgrade wheel setuptools build scikit-build-core
-
-      - name: Build wheel
-        run: |
-          python -m build --wheel --no-isolation --outdir wheelhouse
-
-      - name: Install wheel with test dependencies
-        run: |
-          whl=$(ls wheelhouse/*.whl | head -1)
-          pip install ./python/musica-data "${whl}[test]"
-
-      - name: Run tests with coverage
-        run: pytest -s --cov=musica --cov-report=xml:python-coverage.xml --cov-report=term
-
-      - name: Upload Python coverage report
-        uses: codecov/codecov-action@v7
-        with:
-          token: ${{ secrets.CODECOV_TOKEN }}
-          files: python-coverage.xml
-          flags: python
-          name: python-coverage
