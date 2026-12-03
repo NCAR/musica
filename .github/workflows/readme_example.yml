@@ -5,6 +5,20 @@ on:
     branches:
       - main
   pull_request:
+    paths-ignore:
+      - 'julia/**'
+      - 'etc/Musica_jll/**'
+      - 'javascript/**'
+      - 'python/**'
+      - 'docs/**'
+      - 'tutorials/**'
+      - 'package.json'
+      - 'package-lock.json'
+      - 'pyproject.toml'
+      - '.github/workflows/julia.yml'
+      - '.github/workflows/javascript.yml'
+      - '.github/workflows/python-wheels.yml'
+      - '.github/workflows/docs.yml'
   workflow_dispatch:
 
 concurrency:

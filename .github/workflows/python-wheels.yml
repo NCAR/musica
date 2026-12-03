@@ -219,6 +219,81 @@ jobs:
             --ignore-glob='*hpc_parallelization*' \
             --ignore-glob='*gpu_solver*'
 
+  python-coverage:
+    name: Python Coverage
+    if: github.event_name != 'release'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+        with:
+          submodules: recursive
+
+      - name: Install dependencies (Ubuntu)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libnetcdf-dev netcdf-bin libnetcdff-dev liblapack-dev
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: '3.11'
+
+      - name: Add python build tools
+        run: python -m pip install --upgrade wheel setuptools build scikit-build-core
+
+      - name: Build wheel
+        run: |
+          python -m build --wheel --no-isolation --outdir wheelhouse
+
+      - name: Install wheel with test dependencies
+        run: |
+          whl=$(ls wheelhouse/*.whl | head -1)
+          pip install ./python/musica-data "${whl}[test]"
+
+      - name: Run tests with coverage
+        run: pytest -s --cov=musica --cov-report=xml:python-coverage.xml --cov-report=term
+
+      - name: Upload Python coverage report
+        uses: codecov/codecov-action@v7
+        with:
+          token: ${{ secrets.CODECOV_TOKEN }}
+          files: python-coverage.xml
+          flags: python
+          name: python-coverage
+
+  tuv-x-comparison:
+    name: TUV-x Comparison Test (Standalone vs. Python API)
+    if: github.event_name != 'release'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        build_type: [Release]
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+        with:
+          submodules: recursive
+
+      - name: Free Disk Space (Ubuntu)
+        uses: jlumbroso/free-disk-space@main
+        with:
+          # this might remove tools that are actually needed,
+          # if set to "true" but frees about 6 GB
+          tool-cache: false
+
+      - name: Build Docker image
+        run: |
+          docker build -t musica-tuvx-comparison -f docker/Dockerfile.tuvx . \
+          --build-arg BUILD_TYPE=${{ matrix.build_type }}
+
+      - name: Run TUV-x comparison tests in container
+        run: docker run --name tuvx-comparison -t musica-tuvx-comparison bash -c 'pytest'
+
   upload_all:
     name: Upload release
     needs: [build_wheels, build_sdist, build_musica_data]

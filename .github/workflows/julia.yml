@@ -86,3 +86,20 @@ jobs:
   # excludes Windows from every platform it releases for this reason, so there
   # is no Windows Musica_jll to test against. Julia CI therefore only runs on
   # Linux and macOS above.
+
+  docker:
+    name: Build and Test - Dockerfile.julia
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Free Disk Space (Ubuntu)
+        uses: jlumbroso/free-disk-space@main
+        with:
+          tool-cache: false
+
+      - name: Build Docker image
+        run: docker build -t musica -f docker/Dockerfile.julia .
+
+      - name: Run Julia tests in container
+        run: docker run --name test-container -t musica bash -c 'julia --project=julia julia/test/runtests.jl'
