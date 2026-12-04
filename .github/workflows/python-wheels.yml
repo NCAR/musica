@@ -223,7 +223,7 @@ jobs:
       group: CIRRUS-4x16-gpu
     # The base image has the CUDA runtime but no cuBLAS, so the test uses the nvidia-* packages from the gpu extra
     container:
-      image: nvidia/cuda:12.8.1-base-ubuntu24.04
+      image: nvcr.io/nvidia/cuda:12.8.1-base-ubuntu24.04
       options: --gpus all
     # Each job holds one GPU, and a pod that waits too long for a GPU fails, so run one job at a time
     strategy:
@@ -430,7 +430,7 @@ jobs:
     runs-on:
       group: CIRRUS-4x16-gpu
     container:
-      image: python:3.13-slim
+      image: ghcr.io/astral-sh/uv:python3.13-bookworm-slim
     env:
       DEVPI_INDEX_URL: https://devpi.k8s.ucar.edu/acom/nightly/
       TWINE_USERNAME: ${{ secrets.DEVPI_USERNAME }}

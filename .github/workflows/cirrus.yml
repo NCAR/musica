@@ -38,7 +38,7 @@ jobs:
     runs-on:
       group: CIRRUS-4x16-gpu
     container:
-      image: nvidia/cuda:12.8.1-devel-ubuntu24.04
+      image: nvcr.io/nvidia/cuda:12.8.1-devel-ubuntu24.04
       options: --gpus all
     defaults:
       run:
@@ -96,7 +96,7 @@ jobs:
     runs-on:
       group: CIRRUS-4x16-gpu
     container:
-      image: nvidia/cuda:12.8.1-devel-ubuntu24.04
+      image: nvcr.io/nvidia/cuda:12.8.1-devel-ubuntu24.04
       options: --gpus all
     defaults:
       run:
