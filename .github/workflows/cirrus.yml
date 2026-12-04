@@ -82,7 +82,7 @@ jobs:
       - name: Check the CUDA solver test result
         working-directory: build
         run: |
-          ./test_micm_wrapper --gtest_filter='MICMWrapper.CudaRosenbrock' > cuda_test.log
+          ctest -R '^micm_wrapper$' --verbose > cuda_test.log
           cat cuda_test.log
           grep -q "\[ *${{ matrix.cuda_test_result }} *\] MICMWrapper.CudaRosenbrock" cuda_test.log
 
