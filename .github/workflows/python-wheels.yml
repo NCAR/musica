@@ -453,8 +453,7 @@ jobs:
 
       - name: Upload to the NCAR package index
         run: |
-          twine upload --repository-url "$DEVPI_INDEX_URL" --skip-existing dist-musica-data/*
-          twine upload --repository-url "$DEVPI_INDEX_URL" --skip-existing dist/*
+          twine upload --repository-url "$DEVPI_INDEX_URL" dist-musica-data/* dist/*
 
       - name: Remove old nightly builds
         run: |
