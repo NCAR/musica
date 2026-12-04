@@ -26,10 +26,17 @@ for whl in "$2"/*.whl; do
       patchelf --remove-rpath "$cuda_plugin"
       patchelf --set-rpath "\$ORIGIN:\$ORIGIN/../musica.libs:\$ORIGIN/../nvidia/cublas/lib:\$ORIGIN/../nvidia/cuda_runtime/lib" --force-rpath "$cuda_plugin"
 
-      # Replace versioned CUDA library names with generic ones (these may need periodic updates)
-      patchelf --replace-needed libcudart-c3a75b33.so.12.8.90 libcudart.so.12 "$cuda_plugin" 2>/dev/null || true
-      patchelf --replace-needed libcublas-031ce6c2.so.12.8.4.1 libcublas.so.12 "$cuda_plugin" 2>/dev/null || true
-      patchelf --replace-needed libcublasLt-10b5e663.so.12.8.4.1 libcublasLt.so.12 "$cuda_plugin" 2>/dev/null || true
+      # Replace the auditwheel names (libcublas-<hash>.so.12.8.5.5) with the
+      # names that the nvidia-* pip packages supply (libcublas.so.12)
+      for needed in $(patchelf --print-needed "$cuda_plugin"); do
+        if [[ "$needed" =~ ^(libcudart|libcublas|libcublasLt)-[0-9a-f]+\.so\.([0-9]+) ]]; then
+          patchelf --replace-needed "$needed" "${BASH_REMATCH[1]}.so.${BASH_REMATCH[2]}" "$cuda_plugin"
+        fi
+      done
+      if patchelf --print-needed "$cuda_plugin" | grep -E '^lib(cudart|cublas|cublasLt)-'; then
+        echo "A bundled CUDA library name is still in $cuda_plugin"
+        exit 1
+      fi
 
       # Remove bundled CUDA libraries - users should use nvidia-* pip packages
       rm -f "$tmpdir"/musica.libs/libcudart-*.so*

@@ -133,6 +133,11 @@ if (MUSICA_ENABLE_MICM AND MUSICA_BUILD_C_CXX_INTERFACE AND NOT MUSICA_USE_PREBU
   endif()
 
   FetchContent_MakeAvailable(micm)
+
+  # libmusica_cuda is always shared, so a static micm_cuda must be position independent
+  if(TARGET micm_cuda)
+    set_target_properties(micm_cuda PROPERTIES POSITION_INDEPENDENT_CODE ON)
+  endif()
 endif()
 
 ################################################################################

@@ -32,6 +32,7 @@ target_compile_features(musica_cuda PUBLIC cxx_std_20)
 
 # Position independent code
 set_target_properties(musica_cuda PROPERTIES
+  LIBRARY_OUTPUT_DIRECTORY ${MUSICA_LIB_DIR}
   POSITION_INDEPENDENT_CODE ON
   VERSION ${PROJECT_VERSION}
   SOVERSION ${PROJECT_VERSION_MAJOR}

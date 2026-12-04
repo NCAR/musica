@@ -16,9 +16,16 @@ on:
       - '.github/workflows/javascript.yml'
       - '.github/workflows/julia.yml'
   workflow_dispatch:
+    inputs:
+      nightly:
+        description: Build a nightly version and upload it to the NCAR package index
+        type: boolean
+        default: false
   release:
     types:
       - published
+  schedule:
+    - cron: '0 7 * * *'
 
 jobs:
   lint:
@@ -32,14 +39,28 @@ jobs:
       - name: Lint
         run: pipx run ruff==0.17.3 check --output-format=github .
 
+  nightly_version:
+    name: Nightly version
+    runs-on: ubuntu-latest
+    outputs:
+      suffix: ${{ steps.suffix.outputs.suffix }}
+    steps:
+      - id: suffix
+        if: github.event_name == 'schedule' || inputs.nightly
+        run: echo "suffix=dev$(date -u +%Y%m%d)" >> "$GITHUB_OUTPUT"
+
   build_sdist:
     name: Build SDist
-    needs: lint
+    needs: [lint, nightly_version]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
         with:
           submodules: true
+
+      - name: Set the nightly version
+        if: needs.nightly_version.outputs.suffix
+        run: python3 python/tools/set_nightly_version.py ${{ needs.nightly_version.outputs.suffix }}
 
       - name: Build SDist
         run: pipx run build --sdist
@@ -80,7 +101,7 @@ jobs:
 
   build_wheels:
     name: Build wheels (${{ matrix.os }}, ${{ matrix.cibw_archs }})
-    needs: lint
+    needs: [lint, nightly_version]
     runs-on: ${{ matrix.os }}
     # Default job timeout is 360 min; the slowest legit run (macos-15-intel) takes ~41 min,
     # so 90 min catches a hang (e.g. #960's windows-11-arm 6h stall) with room to spare.
@@ -124,6 +145,11 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: "3.13"
+
+      - name: Set the nightly version
+        if: needs.nightly_version.outputs.suffix
+        shell: bash
+        run: python python/tools/set_nightly_version.py ${{ needs.nightly_version.outputs.suffix }}
 
       - name: Set up Windows AMD64
         if: matrix.os == 'windows-latest'
@@ -185,6 +211,70 @@ jobs:
         with:
           name: cibw-wheels-${{ matrix.os }}-${{ matrix.cibw_archs }}
           path: wheelhouse/*.whl
+
+  test_gpu_wheel:
+    name: Test the Linux x86_64 wheel on a GPU (Python ${{ matrix.python }})
+    needs: [build_wheels, build_musica_data]
+    # CIRRUS runners are self-hosted, so do not run code from forks on them
+    if: >-
+      github.repository == 'NCAR/musica' &&
+      (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on:
+      group: CIRRUS-4x16-gpu
+    # The base image has the CUDA runtime but no cuBLAS, so the test uses the nvidia-* packages from the gpu extra
+    container:
+      image: nvcr.io/nvidia/cuda:12.8.1-base-ubuntu24.04
+      options: --gpus all
+    # Each job holds one GPU, and a pod that waits too long for a GPU fails, so run one job at a time
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        python: ["3.11", "3.12", "3.13", "3.14", "3.15"]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Install dependencies
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y ca-certificates git
+
+      - uses: actions/checkout@v7
+
+      - uses: astral-sh/setup-uv@v10.4.2
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: cibw-wheels-ubuntu-latest-x86_64
+          path: wheelhouse
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: musica-data
+          path: dist-musica-data
+
+      - name: Show the GPU
+        run: nvidia-smi
+
+      - name: Select the wheel
+        run: |
+          tag=cp${PYTHON_VERSION//./}
+          wheel=$(ls "$PWD"/wheelhouse/musica-*-"${tag}"-"${tag}"-manylinux*_x86_64.whl)
+          echo "MUSICA=musica[test,gpu] @ file://${wheel}" >> "$GITHUB_ENV"
+          echo "MUSICA_DATA=$(ls "$PWD"/dist-musica-data/*.whl)" >> "$GITHUB_ENV"
+        env:
+          PYTHON_VERSION: ${{ matrix.python }}
+
+      - name: Check CUDA availability
+        run: |
+          uv run --no-project --python ${{ matrix.python }} --with "$MUSICA_DATA" --with "$MUSICA" \
+            python -c "import musica, sys; sys.exit(not musica.cuda.is_cuda_available())"
+
+      - name: Run tests
+        run: |
+          uv run --no-project --python ${{ matrix.python }} --with "$MUSICA_DATA" --with "$MUSICA" \
+            pytest python/test -v -rs
 
   notebooks:
     name: Run tutorial notebooks
@@ -331,3 +421,53 @@ jobs:
 
       - name: Publish package distributions to PyPI
         uses: pypa/gh-action-pypi-publish@release/v1
+
+  upload_nightly:
+    name: Upload nightly build to the NCAR package index
+    needs: [nightly_version, build_wheels, build_sdist, build_musica_data, test_gpu_wheel]
+    # The index is available only on the NCAR network, so this job runs on CIRRUS
+    if: needs.nightly_version.outputs.suffix && github.repository == 'NCAR/musica'
+    runs-on:
+      group: CIRRUS-4x16-gpu
+    container:
+      image: ghcr.io/astral-sh/uv:python3.13-bookworm-slim
+    env:
+      DEVPI_INDEX_URL: https://devpi.k8s.ucar.edu/acom/nightly/
+      TWINE_USERNAME: ${{ secrets.DEVPI_USERNAME }}
+      TWINE_PASSWORD: ${{ secrets.DEVPI_PASSWORD }}
+      KEEP_DAYS: 30
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: musica-data
+          path: dist-musica-data
+
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: cibw-*
+          path: dist
+          merge-multiple: true
+
+      - name: Install the upload tools
+        run: pip install twine devpi-client
+
+      - name: Upload to the NCAR package index
+        run: |
+          twine upload --repository-url "$DEVPI_INDEX_URL" dist-musica-data/* dist/*
+
+      - name: Remove old nightly builds
+        run: |
+          devpi use "$DEVPI_INDEX_URL"
+          devpi login "$TWINE_USERNAME" --password "$TWINE_PASSWORD"
+          devpi getjson "${DEVPI_INDEX_URL%/}/musica" > musica.json
+          python - <<'EOF' > old_versions.txt
+          import datetime, json, os, re
+          cutoff = datetime.date.today() - datetime.timedelta(days=int(os.environ["KEEP_DAYS"]))
+          for version in json.load(open("musica.json"))["result"]:
+              match = re.search(r"\.dev(\d{8})$", version)
+              if match and datetime.datetime.strptime(match[1], "%Y%m%d").date() < cutoff:
+                  print(version)
+          EOF
+          while read -r version; do
+            devpi remove -y "musica==${version}"
+          done < old_versions.txt
