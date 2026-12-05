@@ -33,6 +33,8 @@ namespace
             "      directory: \"\"\n"
             "      file pattern: \"configs/miem/x1.163842_2024_nox_subset.nc\"\n"
             "      convention: uptempo\n"
+            "      molecular weights:\n"
+            "        nox_anth_sum: 0.030\n"
             "  species maps:\n"
             "    - name: nox map\n"
             "      mappings:\n"
