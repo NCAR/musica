@@ -67,6 +67,10 @@ breathe_default_project = "musica"
 
 highlight_language = "python"
 
+# The copy button removes the prompts and copies only the lines that have a prompt
+copybutton_prompt_text = r"\$ |>>> "
+copybutton_prompt_is_regexp = True
+
 bibtex_bibfiles = ["references.bib"]
 suppress_warnings = ["bibtex.missing_field"]
 
