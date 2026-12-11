@@ -118,12 +118,14 @@ class Inventory(CppWrapper):
         directory: Directory containing the inventory files.
         file_pattern: File name pattern, with optional {YYYY}{MM}{DD}{HH} tokens.
         convention: The on-disk inventory convention (e.g. "eccad", "uptempo").
+        molecular_weights: Inventory species name -> molecular weight [kg mol-1].
     """
 
     name = CppField()
     directory = CppField()
     file_pattern = CppField()
     convention = CppField()
+    molecular_weights = CppField()
 
     def __init__(
         self,
@@ -131,12 +133,14 @@ class Inventory(CppWrapper):
         directory: Optional[str] = None,
         file_pattern: Optional[str] = None,
         convention: Optional[str] = None,
+        molecular_weights: Optional[Dict[str, float]] = None,
     ):
         self._cpp = _mc._Inventory()
         self.name = name if name is not None else self.name
         self.directory = directory if directory is not None else self.directory
         self.file_pattern = file_pattern if file_pattern is not None else self.file_pattern
         self.convention = convention if convention is not None else self.convention
+        self.molecular_weights = molecular_weights if molecular_weights is not None else self.molecular_weights
 
     def serialize(self) -> Dict:
         return _remove_empty_keys(
@@ -145,6 +149,7 @@ class Inventory(CppWrapper):
                 "directory": self.directory,
                 "file pattern": self.file_pattern,
                 "convention": self.convention,
+                "molecular weights": dict(self.molecular_weights),
             }
         )
 

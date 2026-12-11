@@ -50,6 +50,17 @@ class TestInventory:
         assert inventory.directory == "cams/v6.2"
         assert inventory.file_pattern == "CAMS-GLOB-ANT_v6.2_{YYYY}-{MM}.nc"
         assert inventory.convention == "eccad"
+        assert inventory.molecular_weights == {}
+        assert "molecular weights" not in inventory.serialize()
+
+    def test_molecular_weights(self):
+        inventory = mc.Inventory(
+            name="cams anth nox",
+            convention="uptempo",
+            molecular_weights={"nox_anth_sum": 0.030},
+        )
+        assert inventory.molecular_weights == {"nox_anth_sum": 0.030}
+        assert inventory.serialize()["molecular weights"] == {"nox_anth_sum": 0.030}
 
 
 class TestSourceDescriptor:
