@@ -400,52 +400,36 @@ contains
 
 !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
 
-   subroutine internal_get_tuvx_version(version_ptr, version_length) &
+   subroutine internal_get_tuvx_version(buffer, buffer_size, version_length) &
       bind(C, name="InternalGetTuvxVersion")
-      use iso_c_binding, only: c_ptr, c_char, c_int, c_f_pointer, c_null_char, c_loc
+      ! Copies the TUV-x version into a buffer that the caller owns.
+      ! The caller owns the memory, so Fortran never deallocates memory
+      ! through a pointer from c_f_pointer. Some compilers (ifx) stop with an
+      ! error on that kind of deallocate.
+      use iso_c_binding, only: c_ptr, c_char, c_int, c_f_pointer
       use tuvx_version, only: get_tuvx_version
 
       ! arguments
-      type(c_ptr),     intent(out) :: version_ptr
-      integer(c_int),  intent(out) :: version_length
+      type(c_ptr),    value, intent(in)  :: buffer
+      integer(c_int), value, intent(in)  :: buffer_size
+      integer(c_int),        intent(out) :: version_length
 
       ! local variables
       character(len=:),       allocatable :: version_fortran
-      character(kind=c_char), pointer     :: version_string_ptr(:)
+      character(kind=c_char), pointer     :: buffer_chars(:)
       integer :: i
 
       version_fortran = get_tuvx_version()
       version_length = len_trim(version_fortran)
 
-      ! Allocate and copy string
-      allocate(version_string_ptr(version_length + 1))
-      do i = 1, version_length
-         version_string_ptr(i) = version_fortran(i:i)
+      ! Copy as much of the version as fits. The caller uses version_length
+      ! and does not need a null terminator.
+      call c_f_pointer(buffer, buffer_chars, [buffer_size])
+      do i = 1, min(int(version_length), int(buffer_size))
+         buffer_chars(i) = version_fortran(i:i)
       end do
-      version_string_ptr(version_length + 1) = c_null_char
-
-      version_ptr = c_loc(version_string_ptr)
 
    end subroutine internal_get_tuvx_version
-
-!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
-
-   subroutine internal_free_tuvx_version(version_ptr, version_length) &
-      bind(C, name="InternalFreeTuvxVersion")
-      use iso_c_binding, only: c_ptr, c_int, c_associated, c_f_pointer, c_char
-
-      ! arguments
-      type(c_ptr),    value, intent(in) :: version_ptr
-      integer(c_int), value, intent(in) :: version_length
-      character(kind=c_char), pointer :: version_string_ptr(:)
-
-      ! Free the allocated version string pointer
-      if (c_associated(version_ptr)) then
-         call c_f_pointer(version_ptr, version_string_ptr, [version_length + 1])
-         deallocate(version_string_ptr)
-      end if
-
-   end subroutine internal_free_tuvx_version
 
 !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
 

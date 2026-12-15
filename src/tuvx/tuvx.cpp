@@ -6,6 +6,8 @@
 #include <musica/tuvx/tuvx.hpp>
 #include <musica/tuvx/tuvx_c_interface.hpp>
 
+#include <algorithm>
+#include <array>
 #include <cstring>
 #include <filesystem>
 #include <iostream>
@@ -319,16 +321,13 @@ namespace musica
 
   std::string TUVX::GetVersion()
   {
-    char *version_ptr;
-    int version_length;
-    InternalGetTuvxVersion(&version_ptr, &version_length);
+    // Fortran copies the version into this buffer, so C++ owns the memory
+    std::array<char, 256> buffer{};
+    int version_length = 0;
+    InternalGetTuvxVersion(buffer.data(), static_cast<int>(buffer.size()), &version_length);
 
-    std::string version_str(version_ptr, version_length);
-
-    // Free the memory allocated by Fortran
-    InternalFreeTuvxVersion(version_ptr, version_length);
-
-    return version_str;
+    const auto length = std::min(static_cast<std::size_t>(std::max(version_length, 0)), buffer.size());
+    return std::string(buffer.data(), length);
   }
 
 }  // namespace musica
