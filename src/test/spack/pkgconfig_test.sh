@@ -10,6 +10,9 @@
 #
 # Usage:
 #   pkgconfig_test.sh [--prefix DIR] [--config FILE] [--fortran] [--no-micm] [--no-miem]
+#                     [--tuvx] [--tuvx-config FILE]
+#
+# --tuvx also calculates photolysis rate constants with TUV-x. It needs --fortran.
 #
 # Without --prefix, PKG_CONFIG_PATH is used as-is, e.g. after `spack load musica`.
 # CXX and FC pick the compilers; they default to c++ and gfortran.
@@ -21,6 +24,8 @@ config="${here}/../../../configs/v1/chapman/config.json"
 fortran=0
 micm=1
 miem=1
+tuvx=0
+tuvx_config="${here}/tuvx_config.json"
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -29,6 +34,8 @@ while [[ $# -gt 0 ]]; do
     --fortran)  fortran=1; shift ;;
     --no-micm)  micm=0; shift ;;
     --no-miem)  miem=0; shift ;;
+    --tuvx)     tuvx=1; shift ;;
+    --tuvx-config) tuvx_config="$2"; shift 2 ;;
     *) echo "unknown argument: $1" >&2; exit 2 ;;
   esac
 done
@@ -38,6 +45,11 @@ if [[ -n "${prefix}" ]]; then
     [[ -d "${d}" ]] && PKG_CONFIG_PATH="${d}${PKG_CONFIG_PATH:+:${PKG_CONFIG_PATH}}"
   done
   export PKG_CONFIG_PATH
+fi
+
+if [[ ${tuvx} -eq 1 && ${fortran} -eq 0 ]]; then
+  echo "--tuvx needs --fortran, because the TUV-x test is in Fortran" >&2
+  exit 2
 fi
 
 CXX="${CXX:-c++}"
@@ -94,6 +106,11 @@ if [[ ${fortran} -eq 1 ]]; then
     [[ -f "${config}" ]] || { echo "config not found: ${config}" >&2; exit 1; }
     fflags+=(-DMUSICA_TEST_MICM)
     args+=("${config}")
+  fi
+  if [[ ${tuvx} -eq 1 ]]; then
+    [[ -f "${tuvx_config}" ]] || { echo "TUV-x config not found: ${tuvx_config}" >&2; exit 1; }
+    fflags+=(-DMUSICA_TEST_TUVX)
+    args+=("${tuvx_config}")
   fi
 
   read -r -a mf_libs <<< "$(pkg-config --libs musica-fortran)"

@@ -8,7 +8,12 @@
 ! mechanism_configuration, ...) fails here rather than in a downstream
 ! model.
 !
-! Usage: test_fortran [path to a v1 mechanism config.json]
+! When built with MUSICA_TEST_TUVX, this reads a TUV-x configuration and
+! calculates photolysis rate constants. Then an install without the TUV-x
+! Fortran modules, or without -ltuvx / -lnetcdff on the link line, fails here.
+!
+! Usage: test_fortran [MICM config.json] [TUV-x config.json]
+!   Each path is given only when its test is built in, in this order.
 program test_fortran
 
   use iso_fortran_env, only: real64, error_unit
@@ -19,10 +24,16 @@ program test_fortran
                          RosenbrockStandardOrder
   use musica_state, only: state_t
 #endif
+#ifdef MUSICA_TEST_TUVX
+  use musica_util, only: mappings_t, dk => musica_dk
+  use musica_tuvx, only: tuvx_t, grid_map_t, profile_map_t, radiator_map_t, &
+                         get_tuvx_version
+#endif
 
   implicit none
 
   type(string_t) :: version
+  integer        :: next_argument
 
 #ifdef MUSICA_TEST_MICM
   real(real64), parameter :: GAS_CONSTANT = 8.31446261815324_real64
@@ -36,13 +47,31 @@ program test_fortran
   real(real64)            :: o3_before, o3_after
 #endif
 
+#ifdef MUSICA_TEST_TUVX
+  character(len=1024)           :: tuvx_config_path
+  type(grid_map_t),     pointer :: grids
+  type(profile_map_t),  pointer :: profiles
+  type(radiator_map_t), pointer :: radiators
+  type(tuvx_t),         pointer :: tuvx
+  type(mappings_t),     pointer :: photolysis_ordering, heating_ordering
+  type(error_t)                 :: tuvx_error
+  real(dk), allocatable         :: photolysis_rate_constants(:,:), heating_rates(:,:)
+  ! The configuration has 4 height sections, so the output has 5 vertical edges
+  integer, parameter            :: NUMBER_OF_EDGES = 5
+  ! A solar zenith angle of 30 degrees, in radians
+  real(dk), parameter           :: SOLAR_ZENITH_ANGLE = 0.5235987755982988_dk
+#endif
+
+  next_argument = 1
+
   version = get_musica_version()
   print *, "MUSICA version: ", version%get_char_array()
   if (len_trim(version%get_char_array()) == 0) call fail("empty MUSICA version")
 
 #ifdef MUSICA_TEST_MICM
-  if (command_argument_count() /= 1) call fail("usage: test_fortran <config.json>")
-  call get_command_argument(1, config_path)
+  if (command_argument_count() < next_argument) call fail("missing MICM config.json argument")
+  call get_command_argument(next_argument, config_path)
+  next_argument = next_argument + 1
 
   version = get_micm_version()
   if (len_trim(version%get_char_array()) == 0) call fail("empty MICM version")
@@ -89,6 +118,54 @@ program test_fortran
   if (o3_after /= o3_after .or. o3_after < 0.0_real64) call fail("O3 is NaN or negative")
 
   print *, "O3 before/after: ", o3_before, o3_after
+#endif
+
+#ifdef MUSICA_TEST_TUVX
+  if (command_argument_count() < next_argument) call fail("missing TUV-x config.json argument")
+  call get_command_argument(next_argument, tuvx_config_path)
+  next_argument = next_argument + 1
+
+  version = get_tuvx_version()
+  if (len_trim(version%get_char_array()) == 0) call fail("empty TUV-x version")
+  print *, "TUV-x version: ", trim(version%get_char_array())
+
+  ! The configuration defines every grid and profile, so the host maps are empty
+  grids => grid_map_t(tuvx_error)
+  if (.not. tuvx_error%is_success()) call fail("failed to create a TUV-x grid map")
+  profiles => profile_map_t(tuvx_error)
+  if (.not. tuvx_error%is_success()) call fail("failed to create a TUV-x profile map")
+  radiators => radiator_map_t(tuvx_error)
+  if (.not. tuvx_error%is_success()) call fail("failed to create a TUV-x radiator map")
+
+  tuvx => tuvx_t(trim(tuvx_config_path), grids, profiles, radiators, tuvx_error)
+  if (.not. tuvx_error%is_success()) &
+    call fail("failed to create TUV-x from " // trim(tuvx_config_path))
+
+  photolysis_ordering => tuvx%get_photolysis_rate_constants_ordering(tuvx_error)
+  if (.not. tuvx_error%is_success()) call fail("failed to get the photolysis ordering")
+  if (photolysis_ordering%size() /= 1) call fail("expected 1 photolysis reaction")
+  heating_ordering => tuvx%get_heating_rates_ordering(tuvx_error)
+  if (.not. tuvx_error%is_success()) call fail("failed to get the heating ordering")
+
+  ! TUV-x writes through a pointer to element (1,1), so no dimension can be zero
+  allocate(photolysis_rate_constants(NUMBER_OF_EDGES, photolysis_ordering%size()))
+  allocate(heating_rates(NUMBER_OF_EDGES, max(1, heating_ordering%size())))
+  photolysis_rate_constants = -1.0_dk
+  heating_rates = 0.0_dk
+
+  call tuvx%run(SOLAR_ZENITH_ANGLE, 1.0_dk, photolysis_rate_constants, heating_rates, &
+                tuvx_error)
+  if (.not. tuvx_error%is_success()) call fail("TUV-x run failed")
+
+  if (any(photolysis_rate_constants /= photolysis_rate_constants)) &
+    call fail("a photolysis rate constant is NaN")
+  if (any(photolysis_rate_constants <= 0.0_dk)) &
+    call fail("a photolysis rate constant is not positive")
+  print *, "jtest by vertical edge: ", photolysis_rate_constants(:, 1)
+
+  deallocate(photolysis_rate_constants, heating_rates)
+  deallocate(photolysis_ordering, heating_ordering)
+  deallocate(tuvx, grids, profiles, radiators)
 #endif
 
   print *, "PASS"
