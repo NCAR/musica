@@ -1,0 +1,87 @@
+{
+  "grids": [
+    {
+      "name": "height",
+      "type": "equal interval",
+      "units": "km",
+      "begins at": 0.0,
+      "ends at": 4.0,
+      "cell delta": 1.0
+    },
+    {
+      "name": "wavelength",
+      "type": "equal interval",
+      "units": "nm",
+      "begins at": 300.0,
+      "ends at": 600.0,
+      "cell delta": 50.0
+    }
+  ],
+  "profiles": [
+    {
+      "name": "temperature",
+      "type": "from config file",
+      "units": "K",
+      "grid": { "name": "height", "units": "km" },
+      "values": [ 290.0, 285.0, 280.0, 275.0, 270.0 ]
+    },
+    {
+      "name": "air",
+      "type": "from config file",
+      "units": "molecule cm-3",
+      "grid": { "name": "height", "units": "km" },
+      "values": [ 2.5e19, 2.2e19, 1.9e19, 1.6e19, 1.3e19 ]
+    },
+    {
+      "name": "surface albedo",
+      "type": "from config file",
+      "units": "none",
+      "grid": { "name": "wavelength", "units": "nm" },
+      "uniform value": 0.1
+    },
+    {
+      "name": "extraterrestrial flux",
+      "type": "from config file",
+      "units": "photon cm-2 s-1",
+      "grid": { "name": "wavelength", "units": "nm" },
+      "values": [ 1.0e14, 1.0e14, 1.0e14, 1.0e14, 1.0e14, 1.0e14, 1.0e14 ]
+    }
+  ],
+  "O2 absorption": { },
+  "radiative transfer": {
+    "cross sections": [
+      {
+        "name": "air",
+        "type": "air"
+      }
+    ],
+    "radiators": [
+      {
+        "name": "air",
+        "type": "base",
+        "treat as air": true,
+        "cross section": "air",
+        "vertical profile": "air",
+        "vertical profile units": "molecule cm-3"
+      }
+    ],
+    "solver": {
+      "type": "delta eddington"
+    }
+  },
+  "photolysis": {
+    "reactions": [
+      {
+        "name": "jtest",
+        "cross section": {
+          "type": "base",
+          "data": { "default value": 1.0e-18 }
+        },
+        "quantum yield": {
+          "type": "base",
+          "constant value": 1.0
+        }
+      }
+    ]
+  }
+}
