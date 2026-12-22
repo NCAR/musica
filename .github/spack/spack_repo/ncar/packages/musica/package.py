@@ -171,9 +171,7 @@ class Musica(CMakePackage):
             "-DTEST_MIEM={0}".format("ON" if self.spec.satisfies("+miem") else "OFF"),
             # The TUV-x test is in Fortran, so it also needs +fortran. It reads
             # src/test/spack/tuvx_config.json, which is in the cached test sources.
-            "-DTEST_TUVX={0}".format(
-                "ON" if self.spec.satisfies("+tuvx +fortran") else "OFF"
-            ),
+            "-DTEST_TUVX={0}".format("ON" if self.spec.satisfies("+tuvx +fortran") else "OFF"),
             "-DTEST_CONFIG={0}".format(config),
         ]
 
