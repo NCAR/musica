@@ -5,14 +5,33 @@
 #include <musica/micm/micm.hpp>
 #include <musica/micm/micm_c_interface.hpp>
 
+#include <pybind11/numpy.h>
+
 #include <span>
+#include <type_traits>
 
 namespace py = pybind11;
 
 void bind_micm_conditions(py::module_ &m)
 {
+  static_assert(std::is_standard_layout_v<micm::Conditions>);
+  static_assert(std::is_trivially_copyable_v<micm::Conditions>);
+
+  PYBIND11_NUMPY_DTYPE_EX(micm::Conditions, temperature_, "temperature", pressure_, "pressure", air_density_, "air_density");
+
   // State::GetConditions() hands back a view, because MICM stores conditions in a padded container.
-  py::class_<std::span<micm::Conditions>>(m, "ConditionsView")
+  py::class_<std::span<micm::Conditions>>(m, "ConditionsView", py::buffer_protocol())
+      .def_buffer(
+          [](std::span<micm::Conditions> &c) -> py::buffer_info
+          {
+            return py::buffer_info(
+                c.data(),
+                sizeof(micm::Conditions),
+                py::format_descriptor<micm::Conditions>::format(),
+                1,
+                { c.size() },
+                { sizeof(micm::Conditions) });
+          })
       .def("__len__", [](const std::span<micm::Conditions> &c) { return c.size(); })
       .def(
           "__getitem__",

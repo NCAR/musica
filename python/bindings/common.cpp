@@ -7,7 +7,7 @@ void bind_mechanism_configuration(py::module_ &);
 
 void bind_all(py::module_ &m)
 {
-  py::bind_vector<std::vector<double>>(m, "VectorDouble");
+  py::bind_vector<std::vector<double>>(m, "VectorDouble", py::buffer_protocol());
 
   py::module_ micm = m.def_submodule("_micm", "Wrapper classes for MICM");
   py::module_ mechanism_configuration = m.def_submodule(

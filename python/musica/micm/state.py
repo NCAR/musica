@@ -1,7 +1,9 @@
 # Copyright (C) 2023-2026 University Corporation for Atmospheric Research
 # SPDX-License-Identifier: Apache-2.0
 
-from typing import Optional, Dict, List, Union, Any
+from typing import Any, Dict, List, Optional, Sequence, Union
+
+import numpy as np
 
 from ..constants import GAS_CONSTANT
 from .. import backend
@@ -10,6 +12,8 @@ from .utils import is_scalar_number, species_ordering, user_defined_rate_paramet
 _backend = backend.get_backend()
 
 create_state = _backend._micm._create_state
+
+CellValues = Union[float, int, Sequence[Union[float, int]], np.ndarray]
 
 
 class State:
@@ -27,6 +31,40 @@ class State:
         self.__number_of_grid_cells = number_of_grid_cells
         self.__vector_size = vector_size
 
+    def _matrix_view(self, buffer: Any, n_cols: int) -> np.ndarray:
+        """Return a zero-copy 3D view of shape (n_groups, n_cols, vector_size) over a flat C++ buffer."""
+        vec_size = self.__vector_size
+        n_groups = (self.__number_of_grid_cells + vec_size - 1) // vec_size
+        return np.asarray(buffer).reshape(n_groups, n_cols, vec_size)
+
+    def _coerce_cell_values(self, value: Any, error_message: str) -> np.ndarray:
+        """Validate and coerce a scalar or 1D sequence to a float64 array of length number_of_grid_cells."""
+        if is_scalar_number(value):
+            arr = np.array([value], dtype=np.float64)
+        else:
+            arr = np.asarray(value, dtype=np.float64)
+        if arr.ndim != 1 or arr.shape[0] != self.__number_of_grid_cells:
+            raise ValueError(error_message)
+        return arr
+
+    def _write_column(self, view: np.ndarray, col_idx: int, values: np.ndarray) -> None:
+        """Write one column into a (n_groups, n_cols, vector_size) view without touching tail padding."""
+        vec_size = self.__vector_size
+        n_full, rem = divmod(self.__number_of_grid_cells, vec_size)
+        if n_full:
+            view[:n_full, col_idx, :] = values[: n_full * vec_size].reshape(n_full, vec_size)
+        if rem:
+            view[n_full, col_idx, :rem] = values[n_full * vec_size :]
+
+    def _read_columns(self, buffer: Any, ordering: Dict[str, int]) -> Dict[str, List[float]]:
+        """Read all columns from a flat C++ buffer into a name-to-list mapping."""
+        n_cols = len(ordering)
+        if n_cols == 0:
+            return {}
+        view = self._matrix_view(buffer, n_cols)
+        n_cells = self.__number_of_grid_cells
+        return {name: view[:, col_idx, :].ravel()[:n_cells].tolist() for name, col_idx in ordering.items()}
+
     def get_internal_state(self) -> Any:
         """
         Get the internal state object. This is used for passing the state to the solver.
@@ -38,7 +76,7 @@ class State:
         """
         return self.__state
 
-    def set_concentrations(self, concentrations: Dict[str, Union[Union[float, int], List[Union[float, int]]]]):
+    def set_concentrations(self, concentrations: Dict[str, CellValues]):
         """
         Set the concentrations of the species in the state. Any species not in the
         dictionary will be set to zero. The concentrations can be a single value when solving
@@ -46,27 +84,25 @@ class State:
 
         Parameters
         ----------
-        concentrations : Dict[str, Union[Union[float, int], List[Union[float, int]]]]
+        concentrations : Dict[str, CellValues]
             Dictionary of species names and their concentrations.
         """
+        if not concentrations:
+            return
         n_species = len(self.__species_ordering)
+        validated: List[tuple[int, np.ndarray]] = []
         for name, value in concentrations.items():
             if name not in self.__species_ordering:
                 raise ValueError(f"Species {name} not found in the mechanism.")
-            i_species = self.__species_ordering[name]
-            if is_scalar_number(value):
-                value = [value]
-            if len(value) != self.__number_of_grid_cells:
-                raise ValueError(f"Concentration list for {name} must have length {self.__number_of_grid_cells}.")
-            for i_cell in range(self.__number_of_grid_cells):
-                group_index = i_cell // self.__vector_size
-                row_in_group = i_cell % self.__vector_size
-                idx = (group_index * n_species + i_species) * self.__vector_size + row_in_group
-                self.__state.concentrations[idx] = value[i_cell]
+            arr = self._coerce_cell_values(
+                value, f"Concentration list for {name} must have length {self.__number_of_grid_cells}."
+            )
+            validated.append((self.__species_ordering[name], arr))
+        view = self._matrix_view(self.__state.concentrations, n_species)
+        for i_species, arr in validated:
+            self._write_column(view, i_species, arr)
 
-    def set_user_defined_rate_parameters(
-        self, user_defined_rate_parameters: Dict[str, Union[Union[float, int], List[Union[float, int]]]]
-    ):
+    def set_user_defined_rate_parameters(self, user_defined_rate_parameters: Dict[str, CellValues]):
         """
         Set the user-defined rate parameters in the state. Any parameter not in the
         dictionary will be set to zero. The parameters can be a single value when solving
@@ -74,31 +110,30 @@ class State:
 
         Parameters
         ----------
-        user_defined_rate_parameters : Dict[str, Union[Union[float, int], List[Union[float, int]]]]
+        user_defined_rate_parameters : Dict[str, CellValues]
             Dictionary of user-defined rate parameter names and their values.
         """
+        if not user_defined_rate_parameters:
+            return
         n_params = len(self.__user_defined_rate_parameters_ordering)
+        validated: List[tuple[int, np.ndarray]] = []
         for name, value in user_defined_rate_parameters.items():
             if name not in self.__user_defined_rate_parameters_ordering:
                 raise ValueError(f"User-defined rate parameter {name} not found in the mechanism.")
-            i_param = self.__user_defined_rate_parameters_ordering[name]
-            if is_scalar_number(value):
-                value = [value]
-            if len(value) != self.__number_of_grid_cells:
-                raise ValueError(
-                    f"User-defined rate parameter list for {name} must have length {self.__number_of_grid_cells}."
-                )
-            for i_cell in range(self.__number_of_grid_cells):
-                group_index = i_cell // self.__vector_size
-                row_in_group = i_cell % self.__vector_size
-                idx = (group_index * n_params + i_param) * self.__vector_size + row_in_group
-                self.__state.user_defined_rate_parameters[idx] = value[i_cell]
+            arr = self._coerce_cell_values(
+                value,
+                f"User-defined rate parameter list for {name} must have length {self.__number_of_grid_cells}.",
+            )
+            validated.append((self.__user_defined_rate_parameters_ordering[name], arr))
+        view = self._matrix_view(self.__state.user_defined_rate_parameters, n_params)
+        for i_param, arr in validated:
+            self._write_column(view, i_param, arr)
 
     def set_conditions(
         self,
-        temperatures: Optional[Union[Union[float, int], List[Union[float, int]]]] = None,
-        pressures: Optional[Union[Union[float, int], List[Union[float, int]]]] = None,
-        air_densities: Optional[Union[Union[float, int], List[Union[float, int]]]] = None,
+        temperatures: Optional[CellValues] = None,
+        pressures: Optional[CellValues] = None,
+        air_densities: Optional[CellValues] = None,
     ):
         """
         Set the conditions for the state. The individual conditions can be a single value
@@ -109,38 +144,32 @@ class State:
 
         Parameters
         ----------
-        temperatures : Optional[Union[float, List[float]]]
+        temperatures : Optional[CellValues]
             Temperature in Kelvin.
-        pressures : Optional[Union[float, List[float]]]
+        pressures : Optional[CellValues]
             Pressure in Pascals.
-        air_densities : Optional[Union[float, List[float]]]
+        air_densities : Optional[CellValues]
             Air density in mol m-3. If not provided, it will be calculated from the Ideal Gas Law.
         """
 
-        empty = [None] * self.__number_of_grid_cells
+        def coerce_optional(param: Optional[CellValues], name: str) -> Optional[np.ndarray]:
+            if param is None:
+                return None
+            return self._coerce_cell_values(param, f"{name} must be a list of length {self.__number_of_grid_cells}.")
 
-        def check_and_expand(param, name):
-            if param is not None:
-                if is_scalar_number(param):
-                    if self.__number_of_grid_cells > 1:
-                        raise ValueError(f"{name} must be a list of length {self.__number_of_grid_cells}.")
-                    param = [param]
-                elif len(param) != self.__number_of_grid_cells:
-                    raise ValueError(f"{name} must be a list of length {self.__number_of_grid_cells}.")
-            else:
-                param = empty
-            return param
+        temp_arr = coerce_optional(temperatures, "temperatures")
+        pres_arr = coerce_optional(pressures, "pressures")
+        dens_arr = coerce_optional(air_densities, "air_densities")
 
-        temperatures = check_and_expand(temperatures, "temperatures")
-        pressures = check_and_expand(pressures, "pressures")
-        air_densities = check_and_expand(air_densities, "air_densities")
-
-        for condition, temp, pres, dens in zip(self.__state.conditions, temperatures, pressures, air_densities):
-            condition.temperature = temp if temp is not None else condition.temperature
-            condition.pressure = pres if pres is not None else condition.pressure
-            condition.air_density = (
-                dens if dens is not None else condition.pressure / (GAS_CONSTANT * condition.temperature)
-            )
+        conditions = np.asarray(self.__state.conditions)
+        if temp_arr is not None:
+            conditions["temperature"][:] = temp_arr
+        if pres_arr is not None:
+            conditions["pressure"][:] = pres_arr
+        if dens_arr is not None:
+            conditions["air_density"][:] = dens_arr
+        else:
+            conditions["air_density"][:] = conditions["pressure"] / (GAS_CONSTANT * conditions["temperature"])
 
     def get_concentrations(self) -> Dict[str, List[float]]:
         """
@@ -151,17 +180,7 @@ class State:
         Dict[str, List[float]]
             Dictionary of species names and their concentrations.
         """
-        concentrations = {}
-        n_species = len(self.__species_ordering)
-
-        for species, i_species in self.__species_ordering.items():
-            concentrations[species] = []
-            for i_cell in range(self.__number_of_grid_cells):
-                group_index = i_cell // self.__vector_size
-                row_in_group = i_cell % self.__vector_size
-                idx = (group_index * n_species + i_species) * self.__vector_size + row_in_group
-                concentrations[species].append(self.__state.concentrations[idx])
-        return concentrations
+        return self._read_columns(self.__state.concentrations, self.__species_ordering)
 
     def get_user_defined_rate_parameters(self) -> Dict[str, List[float]]:
         """
@@ -172,16 +191,9 @@ class State:
         Dict[str, List[float]]
             Dictionary of user-defined rate parameter names and their values.
         """
-        user_defined_rate_parameters = {}
-        n_params = len(self.__user_defined_rate_parameters_ordering)
-        for param, i_param in self.__user_defined_rate_parameters_ordering.items():
-            user_defined_rate_parameters[param] = []
-            for i_cell in range(self.__number_of_grid_cells):
-                group_index = i_cell // self.__vector_size
-                row_in_group = i_cell % self.__vector_size
-                idx = (group_index * n_params + i_param) * self.__vector_size + row_in_group
-                user_defined_rate_parameters[param].append(self.__state.user_defined_rate_parameters[idx])
-        return user_defined_rate_parameters
+        return self._read_columns(
+            self.__state.user_defined_rate_parameters, self.__user_defined_rate_parameters_ordering
+        )
 
     def get_conditions(self) -> Dict[str, List[float]]:
         """
@@ -192,15 +204,12 @@ class State:
         Dict[str, List[float]]
             Dictionary of conditions names and their values.
         """
-        conditions = {}
-        conditions["temperature"] = []
-        conditions["pressure"] = []
-        conditions["air_density"] = []
-        for i_cell in range(self.__number_of_grid_cells):
-            conditions["temperature"].append(self.__state.conditions[i_cell].temperature)
-            conditions["pressure"].append(self.__state.conditions[i_cell].pressure)
-            conditions["air_density"].append(self.__state.conditions[i_cell].air_density)
-        return conditions
+        conditions = np.asarray(self.__state.conditions)
+        return {
+            "temperature": conditions["temperature"].tolist(),
+            "pressure": conditions["pressure"].tolist(),
+            "air_density": conditions["air_density"].tolist(),
+        }
 
     def get_species_ordering(self) -> Dict[str, int]:
         """

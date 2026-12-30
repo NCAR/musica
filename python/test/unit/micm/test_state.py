@@ -1,9 +1,11 @@
 """Tests for the State class."""
 
 from __future__ import annotations
+import gc
 import pytest  # type: ignore # pylint: disable=import-error
 import numpy as np  # type: ignore # pylint: disable=import-error
-from musica.micm import MICM, State
+from musica.constants import GAS_CONSTANT
+from musica.micm import MICM, SolverState, SolverType, State
 import musica.mechanism_configuration as mc
 from musica.mechanism_configuration import Mechanism
 
@@ -487,6 +489,253 @@ def test_six_grid_cells_comprehensive():
         "USER.my user defined",
     ]
     assert sorted(param_ordering.keys()) == sorted(expected_param_names)
+
+
+@pytest.mark.parametrize(
+    "solver_type",
+    [SolverType.rosenbrock_standard_order, SolverType.rosenbrock],
+)
+@pytest.mark.parametrize("n_cells", [1, 2, 4, 6, 7])
+def test_numpy_asarray_writes_visible_in_cpp(solver_type, n_cells):
+    """Writes through np.asarray(...) on internal state buffers must mutate C++ storage directly."""
+    mech = create_test_mechanism()
+    solver = MICM(mechanism=mech, solver_type=solver_type)
+    state = solver.create_state(number_of_grid_cells=n_cells)
+    internal = state.get_internal_state()
+
+    conc_view = np.asarray(internal.concentrations)
+    rate_view = np.asarray(internal.user_defined_rate_parameters)
+    cond_view = np.asarray(internal.conditions)
+
+    assert conc_view.dtype == np.float64
+    assert rate_view.dtype == np.float64
+    assert cond_view.shape == (n_cells,)
+    assert cond_view.dtype.names == ("temperature", "pressure", "air_density")
+    assert np.shares_memory(conc_view, np.asarray(internal.concentrations))
+    assert np.shares_memory(rate_view, np.asarray(internal.user_defined_rate_parameters))
+    assert np.shares_memory(cond_view, np.asarray(internal.conditions))
+
+    # Write directly through np.asarray(...) into the first entry of each buffer
+    conc_view[0] = 99.0
+    rate_view[0] = 42.5
+    cond_view["temperature"][0] = 312.5
+    cond_view["pressure"][0] = 98765.0
+    cond_view["air_density"][0] = 38.0
+
+    # Confirm the C++ object sees the exact values via both low-level access and State getters
+    assert internal.concentrations[0] == 99.0
+    assert internal.user_defined_rate_parameters[0] == 42.5
+    assert internal.conditions[0].temperature == 312.5
+    assert internal.conditions[0].pressure == 98765.0
+    assert internal.conditions[0].air_density == 38.0
+
+    first_species = next(name for name, idx in state.get_species_ordering().items() if idx == 0)
+    first_param = next(name for name, idx in state.get_user_defined_rate_parameters_ordering().items() if idx == 0)
+    assert state.get_concentrations()[first_species][0] == 99.0
+    assert state.get_user_defined_rate_parameters()[first_param][0] == 42.5
+    conds = state.get_conditions()
+    assert conds["temperature"][0] == 312.5
+    assert conds["pressure"][0] == 98765.0
+    assert conds["air_density"][0] == 38.0
+
+
+@pytest.mark.parametrize(
+    "solver_type",
+    [SolverType.rosenbrock_standard_order, SolverType.rosenbrock],
+)
+def test_numpy_asarray_mutation_affects_cpp_solve(solver_type):
+    """Values written through np.asarray(...) must drive the C++ MICM solver identically to set_*."""
+    A = mc.Species(name="A")
+    B = mc.Species(name="B")
+    C = mc.Species(name="C")
+    gas = mc.Phase(name="gas", species=[A, B, C])
+    decay = mc.UserDefined(name="decay", gas_phase=gas, reactants=[A], products=[B])
+    thermal = mc.Arrhenius(name="thermal", A=1.0, C=-300.0, gas_phase=gas, reactants=[B], products=[C])
+    mech = mc.Mechanism(
+        name="asarray_solve_mech",
+        species=[A, B, C],
+        phases=[gas],
+        reactions=[decay, thermal],
+        version=mc.Version(1, 0, 0),
+    )
+
+    solver = MICM(mechanism=mech, solver_type=solver_type)
+    state = solver.create_state(number_of_grid_cells=1)
+    internal = state.get_internal_state()
+
+    species_order = state.get_species_ordering()
+    param_order = state.get_user_defined_rate_parameters_ordering()
+    vec_size = len(internal.concentrations) // len(species_order)
+
+    # Populate state strictly through np.asarray(...) views (no State.set_* calls)
+    conc_view = np.asarray(internal.concentrations).reshape(1, len(species_order), vec_size)
+    conc_view[0, species_order["A"], 0] = 2.0
+    conc_view[0, species_order["B"], 0] = 0.0
+    conc_view[0, species_order["C"], 0] = 0.0
+
+    rate_view = np.asarray(internal.user_defined_rate_parameters).reshape(1, len(param_order), vec_size)
+    rate_view[0, param_order["USER.decay"], 0] = 0.5
+
+    cond_view = np.asarray(internal.conditions)
+    cond_view["temperature"][0] = 320.0
+    cond_view["pressure"][0] = 101325.0
+    cond_view["air_density"][0] = 101325.0 / (GAS_CONSTANT * 320.0)
+
+    # Populate an independent reference state via the public State API
+    ref_state = solver.create_state(number_of_grid_cells=1)
+    ref_state.set_concentrations({"A": 2.0, "B": 0.0, "C": 0.0})
+    ref_state.set_user_defined_rate_parameters({"USER.decay": 0.5})
+    ref_state.set_conditions(temperatures=320.0, pressures=101325.0)
+
+    result = solver.solve(state, time_step=1.0)
+    ref_result = solver.solve(ref_state, time_step=1.0)
+    assert result.state == SolverState.Converged
+    assert ref_result.state == SolverState.Converged
+
+    out = state.get_concentrations()
+    ref_out = ref_state.get_concentrations()
+    assert out == ref_out
+    assert np.isclose(out["A"][0], 2.0 * np.exp(-0.5), rtol=1e-3)
+    assert out["C"][0] > 0.0
+
+
+@pytest.mark.parametrize(
+    "solver_type",
+    [SolverType.rosenbrock_standard_order, SolverType.rosenbrock],
+)
+@pytest.mark.parametrize("n_cells", [1, 2, 4, 6, 7])
+def test_vectorized_roundtrip_and_padding_preservation(solver_type, n_cells):
+    """Vectorized set/get handles both matrix layouts, NumPy/strided inputs, and preserves tail padding."""
+    mech = create_test_mechanism()
+    solver = MICM(mechanism=mech, solver_type=solver_type)
+    state = solver.create_state(number_of_grid_cells=n_cells)
+    internal = state.get_internal_state()
+
+    n_species = len(state.get_species_ordering())
+    n_params = len(state.get_user_defined_rate_parameters_ordering())
+    conc_buf = np.asarray(internal.concentrations)
+    rate_buf = np.asarray(internal.user_defined_rate_parameters)
+
+    # Detect vector_size from buffer length; for vector-ordered solvers with partial tail group,
+    # fill tail padding slots with a sentinel and verify set_* does not clobber them.
+    vec_size = 1 if solver_type == SolverType.rosenbrock_standard_order else 4
+    n_groups = (n_cells + vec_size - 1) // vec_size
+    assert conc_buf.size == n_groups * n_species * vec_size
+    assert rate_buf.size == n_groups * n_params * vec_size
+
+    rem = n_cells % vec_size
+    sentinel = -777.25
+    if rem:
+        conc_3d = conc_buf.reshape(n_groups, n_species, vec_size)
+        rate_3d = rate_buf.reshape(n_groups, n_params, vec_size)
+        conc_3d[-1, :, rem:] = sentinel
+        rate_3d[-1, :, rem:] = sentinel
+
+    # Use a mix of lists, tuples, integer arrays, and non-contiguous strided views
+    a_vals = np.arange(n_cells * 2, dtype=np.float64)[::2] + 1.5
+    b_vals = tuple(int(i + 10) for i in range(n_cells))
+    c_vals = np.arange(n_cells, dtype=np.int64) * 3
+    state.set_concentrations({"A": a_vals, "B": b_vals, "C": c_vals})
+
+    conc_out = state.get_concentrations()
+    assert isinstance(conc_out["A"], list)
+    assert conc_out["A"] == a_vals.tolist()
+    assert conc_out["B"] == [float(x) for x in b_vals]
+    assert conc_out["C"] == [float(x) for x in c_vals]
+
+    photo_vals = np.linspace(0.1, 0.9, n_cells)
+    emis_vals = tuple(float(i + 1) * 0.25 for i in range(n_cells))
+    state.set_user_defined_rate_parameters({"PHOTO.photo B": photo_vals, "EMIS.my emission": emis_vals})
+
+    rate_out = state.get_user_defined_rate_parameters()
+    assert isinstance(rate_out["PHOTO.photo B"], list)
+    assert np.allclose(rate_out["PHOTO.photo B"], photo_vals)
+    assert rate_out["EMIS.my emission"] == list(emis_vals)
+
+    if rem:
+        assert np.all(conc_buf.reshape(n_groups, n_species, vec_size)[-1, :, rem:] == sentinel)
+        assert np.all(rate_buf.reshape(n_groups, n_params, vec_size)[-1, :, rem:] == sentinel)
+
+
+def test_partial_conditions_update_and_validation():
+    """Updating temperature or pressure alone preserves the other field and recomputes air density."""
+    mech = create_test_mechanism()
+    solver = MICM(mechanism=mech, solver_type=SolverType.rosenbrock)
+    state = solver.create_state(number_of_grid_cells=3)
+
+    temps = np.array([280.0, 290.0, 300.0])
+    pressures = np.array([100000.0, 95000.0, 90000.0])
+    state.set_conditions(temperatures=temps, pressures=pressures)
+    out = state.get_conditions()
+    assert out["temperature"] == temps.tolist()
+    assert out["pressure"] == pressures.tolist()
+    assert np.allclose(out["air_density"], pressures / (GAS_CONSTANT * temps))
+
+    # Update only temperature -> pressure stays unchanged, air_density recomputed
+    new_temps = [305.0, 310.0, 315.0]
+    state.set_conditions(temperatures=new_temps)
+    out = state.get_conditions()
+    assert out["temperature"] == new_temps
+    assert out["pressure"] == pressures.tolist()
+    assert np.allclose(out["air_density"], pressures / (GAS_CONSTANT * np.array(new_temps)))
+
+    # Update only air_density -> temperature and pressure stay unchanged
+    custom_dens = [41.0, 42.0, 43.0]
+    state.set_conditions(air_densities=custom_dens)
+    out = state.get_conditions()
+    assert out["temperature"] == new_temps
+    assert out["pressure"] == pressures.tolist()
+    assert out["air_density"] == custom_dens
+
+    # Validation checks: scalar for multi-cell, 2D array, and booleans must fail cleanly
+    with pytest.raises(ValueError, match="temperatures must be a list of length 3"):
+        state.set_conditions(temperatures=300.0)
+    with pytest.raises(ValueError, match="Concentration list for A must have length 3"):
+        state.set_concentrations({"A": np.ones((3, 1))})
+    with pytest.raises(ValueError, match="Concentration list for A must have length 3"):
+        state.set_concentrations({"A": 1.0})
+
+    state_one = solver.create_state(number_of_grid_cells=1)
+    with pytest.raises(ValueError, match="Concentration list for A must have length 1"):
+        state_one.set_concentrations({"A": True})
+
+    # Empty dict is a safe no-op
+    state.set_concentrations({})
+    state.set_user_defined_rate_parameters({})
+
+    # Backward-compatible ConditionsView sequence operations still work
+    cond_view = state.get_internal_state().conditions
+    assert len(cond_view) == 3
+    assert [c.temperature for c in cond_view] == new_temps
+    assert cond_view[1].air_density == 42.0
+
+
+def test_zero_user_defined_rate_parameters_and_view_lifetime():
+    """Mechanisms with no user-defined rate parameters work, and numpy views keep C++ storage alive."""
+    A = mc.Species(name="A")
+    B = mc.Species(name="B")
+    gas = mc.Phase(name="gas", species=[A, B])
+    rxn = mc.Arrhenius(name="A to B", A=1.0e-5, gas_phase=gas, reactants=[A], products=[B])
+    mech = mc.Mechanism(name="no_udrp", species=[A, B], phases=[gas], reactions=[rxn], version=mc.Version(1, 0, 0))
+
+    solver = MICM(mechanism=mech, solver_type=SolverType.rosenbrock)
+    state = solver.create_state(number_of_grid_cells=5)
+    assert state.get_user_defined_rate_parameters() == {}
+    state.set_user_defined_rate_parameters({})
+
+    state.set_concentrations({"A": [1.0, 2.0, 3.0, 4.0, 5.0]})
+    state.set_conditions(temperatures=[300.0] * 5, pressures=[101325.0] * 5)
+
+    # Hold only the numpy views and drop references to State; views must keep C++ storage alive
+    conc_view = np.asarray(state.get_internal_state().concentrations)
+    cond_view = np.asarray(state.get_internal_state().conditions)
+    a_idx = state.get_species_ordering()["A"]
+    del state
+    gc.collect()
+
+    assert conc_view.reshape(2, 2, 4)[0, a_idx, 0] == 1.0
+    assert conc_view.reshape(2, 2, 4)[1, a_idx, 0] == 5.0
+    assert cond_view["temperature"][4] == 300.0
 
 
 if __name__ == "__main__":
